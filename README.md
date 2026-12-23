@@ -38,6 +38,9 @@ always confirm them against the original filings.
 (`BIST Dashboard.pbix`, data included). Open it in Power BI Desktop to explore every page
 without setting up the database. Click a screenshot to see it at full size.
 
+The same eight pages are also available as a [Streamlit dashboard](#streamlit-dashboard) that runs in
+the browser and reads your own `bist_finance` database.
+
 Data pipelines for companies listed on Borsa İstanbul (BIST). Both pipelines read from KAP
 (Public Disclosure Platform) and write to one shared PostgreSQL database, `bist_finance`.
 
@@ -110,6 +113,17 @@ python -m bist.activity_reports.processor extract --symbols THYAO
 Add `--help` to any command for its options. The guides in [docs/](docs/) describe every
 command, the published tables and views, and the data-quality safeguards.
 
+## Streamlit dashboard
+
+```bash
+streamlit run streamlit_app.py
+```
+
+This opens the Power BI pages, restyled with Streamlit and Plotly, in your browser. It connects through
+`BIST_FINANCE_DSN` like the pipelines and only reads from the database. Data is loaded once and kept
+for an hour; use **Refresh data** in the sidebar after a pipeline run. Click a point or bar on Value
+Radar, Sectors or Activity Reports to filter the rest of the page.
+
 ## Project layout
 
 ```text
@@ -126,6 +140,8 @@ bist/
     fetcher.py        KAP disclosure index and PDF downloads (CLI)
     processor.py      Text ingestion, LLM extraction, embeddings (CLI)
     catalog.py, store.py, fact_analysis.py
+  dashboard/          Streamlit dashboard: queries, metrics, Plotly charts and one view per page
+streamlit_app.py      Dashboard entry point (theme: .streamlit/config.toml)
 database/migrations/  SQL migrations for the shared bist_finance database
 data_mappings/        KAP statement mappings and seed company metadata
 docs/                 Pipeline guides and the activity report database guide (PDF)
@@ -135,6 +151,7 @@ database_backups/     Table exports taken before production repairs (not in Git)
 tests/
   financials/         Financial pipeline tests
   activity_reports/   Activity report pipeline tests
+  dashboard/          Dashboard tests on synthetic data (no database)
 financial_statements/ Downloaded KAP archives: <SYMBOL>/<SYMBOL>_<YEAR>.zip (not in Git)
 activity_reports/     Downloaded activity report PDFs: <SYMBOL>/<SYMBOL>_<YEAR>_<PERIOD>_<INDEX>.pdf (not in Git)
 ```
@@ -223,6 +240,9 @@ hızlandırmak için kullanın ve her zaman orijinal bildirimlerle doğrulayın.
 Desktop ile açabilirsiniz. Dashboard'un ekran görüntüleri sayfanın başında yer alıyor; tam boyutta
 görmek için bir görüntüye tıklayın.
 
+Aynı sekiz sayfa, tarayıcıda çalışan ve kendi `bist_finance` veritabanınızı okuyan bir
+[Streamlit dashboard'u](#streamlit-dashboardu) olarak da mevcuttur.
+
 Bu depo, Borsa İstanbul'da (BIST) işlem gören şirketler için veri pipeline'ları içerir. İki
 pipeline da KAP'tan (Kamuyu Aydınlatma Platformu) veri okur ve ortak bir PostgreSQL veritabanına,
 `bist_finance`'a yazar.
@@ -300,6 +320,20 @@ Seçenekleri görmek için herhangi bir komuta `--help` ekleyin. [docs/](docs/) 
 kılavuzlar tüm komutları, yayımlanan tabloları ve view'ları ve veri kalitesi önlemlerini
 açıklar.
 
+<a id="streamlit-dashboardu"></a>
+
+### Streamlit dashboard'u
+
+```bash
+streamlit run streamlit_app.py
+```
+
+Bu komut, Streamlit ve Plotly ile yeniden tasarlanan Power BI sayfalarını tarayıcınızda açar. Pipeline'lar
+gibi `BIST_FINANCE_DSN` üzerinden bağlanır ve veritabanından yalnızca veri okur. Veriler bir kez
+yüklenir ve bir saat saklanır; bir pipeline çalıştırdıktan sonra kenar çubuğundaki **Refresh data**
+düğmesini kullanın. Value Radar, Sectors veya Activity Reports sayfasında bir noktaya ya da çubuğa
+tıklayarak sayfanın geri kalanını filtreleyebilirsiniz.
+
 ### Proje yapısı
 
 ```text
@@ -316,6 +350,8 @@ bist/
     fetcher.py        KAP bildirim index'i ve PDF download'ları (CLI)
     processor.py      Metin ingest, LLM extraction, embedding'ler (CLI)
     catalog.py, store.py, fact_analysis.py
+  dashboard/          Streamlit dashboard'u: sorgular, metrikler, Plotly grafikleri ve sayfa view'ları
+streamlit_app.py      Dashboard entry point (tema: .streamlit/config.toml)
 database/migrations/  Ortak bist_finance veritabanı için SQL migration dosyaları
 data_mappings/        KAP tablo mapping'leri ve seed şirket metadata'sı
 docs/                 Pipeline kılavuzları ve faaliyet raporu veritabanı kılavuzu (PDF)
@@ -325,6 +361,7 @@ database_backups/     Production repair'lerinden önce alınan tablo yedekleri (
 tests/
   financials/         Finansal pipeline testleri
   activity_reports/   Faaliyet raporu pipeline testleri
+  dashboard/          Sentetik verilerle dashboard testleri (veritabanı gerekmez)
 financial_statements/ İndirilen KAP arşivleri: <SYMBOL>/<SYMBOL>_<YEAR>.zip (Git'te değil)
 activity_reports/     İndirilen faaliyet raporu PDF'leri: <SYMBOL>/<SYMBOL>_<YEAR>_<PERIOD>_<INDEX>.pdf (Git'te değil)
 ```
