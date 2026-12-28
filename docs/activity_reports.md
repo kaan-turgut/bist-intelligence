@@ -156,6 +156,11 @@ python -m bist.activity_reports.processor extract --dry-run --symbols THYAO FROT
 Every real run also logs how many chunks are already extracted and skipped versus
 pending, with a rough token estimate, before the first request.
 
+Add `--flex` to `extract` to use OpenAI flex processing, which costs half as much. Answers
+take longer (each request may wait up to 15 minutes), and when OpenAI has no spare
+capacity the run pauses and tries again. The facts are stored the same way, so standard
+and flex runs can be mixed.
+
 Each fact has a category and event type, 1-3 `themes` from a fixed list, named
 `entities`, a `magnitude` (1-10, defined in the prompt), sentiment, time relevance, an
 English summary, the source quote and page, and every stated figure as structured

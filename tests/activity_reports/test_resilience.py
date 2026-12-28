@@ -133,6 +133,68 @@ def test_extraction_rejects_truncated_refused_and_empty_responses(
         processor.call_openai_extraction("{}")
 
 
+def post_recorder(monkeypatch, *responses):
+    """Answer each OpenAI request with the next response; returns the requests made."""
+
+    class Answer(FakeResponse):
+        def __init__(self, tier):
+            super().__init__(200)
+            self.tier = tier
+
+        def json(self):
+            message = {"content": '{"Extractions": []}'}
+            return {"choices": [{"message": message}], "service_tier": self.tier}
+
+    requests_made = []
+    queue = list(responses)
+
+    def post(url, **kwargs):
+        requests_made.append(kwargs)
+        item = queue.pop(0)
+        return Answer(item) if isinstance(item, str) else item
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    monkeypatch.setattr(processor.requests, "post", post)
+    monkeypatch.setattr(processor, "OPENAI_GATE", http_utils.RateGate())
+    return requests_made
+
+
+def test_flex_is_only_requested_when_asked_for(monkeypatch, caplog):
+    made = post_recorder(monkeypatch, "default", "flex")
+    processor.call_openai_extraction("{}")
+    processor.call_openai_extraction("{}", flex=True)
+    standard, flex = made
+    assert "service_tier" not in standard["json"]
+    assert standard["timeout"] == processor.OPENAI_TIMEOUT
+    assert flex["json"].pop("service_tier") == "flex"
+    assert flex["timeout"] == processor.FLEX_TIMEOUT
+    assert flex["json"] == standard["json"]  # same model, prompt and schema
+    assert "full price" not in caplog.text
+
+
+def test_flex_waits_out_missing_capacity_and_stops_eventually(monkeypatch):
+    pauses = []
+    busy = FakeResponse(429, '{"error": {"code": "flex_unavailable"}}')
+    made = post_recorder(
+        monkeypatch, *[busy] * (processor.FLEX_RETRIES - 1), "flex", *[busy] * 99
+    )
+    monkeypatch.setattr(processor.OPENAI_GATE, "pause", pauses.append)
+    processor.call_openai_extraction("{}", flex=True)
+    assert len(made) == processor.FLEX_RETRIES
+    assert sum(pauses) > 1800  # keeps trying for at least half an hour
+    made.clear()
+    with pytest.raises(processor.OpenAIError) as caught:
+        processor.call_openai_extraction("{}", flex=True)
+    assert len(made) == processor.FLEX_RETRIES
+    assert not caught.value.fatal  # a rerun picks the chunk up again
+
+
+def test_flex_warns_when_openai_bills_another_tier(monkeypatch, caplog):
+    post_recorder(monkeypatch, "default")
+    processor.call_openai_extraction("{}", flex=True)
+    assert "full price" in caplog.text
+
+
 def test_failure_summary_reports_unattempted_work():
     processor.raise_for_failures("chunks", [], 3, 3)  # no failures: no error
     with pytest.raises(RuntimeError, match=r"5 of 20 chunks failed and 15 were not"):

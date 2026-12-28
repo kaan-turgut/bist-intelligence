@@ -51,6 +51,11 @@ OPENAI_CHAT_COMPLETIONS_URL = "https://api.openai.com/v1/chat/completions"
 OPENAI_EMBEDDINGS_URL = "https://api.openai.com/v1/embeddings"
 OPENAI_RETRIES = 6
 OPENAI_RETRY_BACKOFF = 10
+OPENAI_TIMEOUT = 120
+# Flex processing is billed at half price, but answers slowly and returns 429 when
+# OpenAI has no spare capacity (not billed), so it needs more patience.
+FLEX_TIMEOUT = 900
+FLEX_RETRIES = 12
 MAX_CONSECUTIVE_FAILURES = 5
 # Measured on Turkish activity reports (pilot of 373 chunks).
 CHARS_PER_TOKEN = 2.25
@@ -308,7 +313,14 @@ class OpenAIError(RuntimeError):
         self.fatal = fatal
 
 
-def post_openai(url, payload, *, retries=OPENAI_RETRIES, backoff=OPENAI_RETRY_BACKOFF):
+def post_openai(
+    url,
+    payload,
+    *,
+    retries=OPENAI_RETRIES,
+    backoff=OPENAI_RETRY_BACKOFF,
+    timeout=OPENAI_TIMEOUT,
+):
     """POST with retries on 429/5xx/network errors; never retries permanent errors."""
     api_key = get_openai_api_key()
 
@@ -320,7 +332,7 @@ def post_openai(url, payload, *, retries=OPENAI_RETRIES, backoff=OPENAI_RETRY_BA
                 "Content-Type": "application/json",
             },
             json=payload,
-            timeout=120,
+            timeout=timeout,
         )
 
     try:
@@ -828,8 +840,11 @@ def model_supports_no_reasoning(model):
     return model.startswith(("gpt-6-luna", "gpt-6-sol"))
 
 
-def chat_json(system_prompt, user_input, schema, model):
-    """One chat completion constrained to ``schema``; returns ``(parsed, usage)``."""
+def chat_json(system_prompt, user_input, schema, model, flex=False):
+    """One chat completion constrained to ``schema``; returns ``(parsed, usage)``.
+
+    ``flex`` uses OpenAI's half-price, lower-priority processing.
+    """
     payload = {
         "model": model,
         "response_format": {"type": "json_schema", "json_schema": schema},
@@ -846,7 +861,18 @@ def chat_json(system_prompt, user_input, schema, model):
     else:
         payload["temperature"] = 0
 
-    data = post_openai(OPENAI_CHAT_COMPLETIONS_URL, payload).json()
+    options = {}
+    if flex:
+        payload["service_tier"] = "flex"
+        options = {"retries": FLEX_RETRIES, "timeout": FLEX_TIMEOUT}
+
+    data = post_openai(OPENAI_CHAT_COMPLETIONS_URL, payload, **options).json()
+    if flex and data.get("service_tier") != "flex":
+        logger.warning(
+            "Requested flex processing but OpenAI reported service tier %r; "
+            "this request may be billed at the full price",
+            data.get("service_tier"),
+        )
     choice = data["choices"][0]
     message = choice["message"]
     if message.get("refusal"):
@@ -861,9 +887,9 @@ def chat_json(system_prompt, user_input, schema, model):
     return json.loads(content), data.get("usage") or {}
 
 
-def call_openai_extraction(chunk_input, model=DEFAULT_EXTRACTION_MODEL):
+def call_openai_extraction(chunk_input, model=DEFAULT_EXTRACTION_MODEL, flex=False):
     result, usage = chat_json(
-        EXTRACTION_SYSTEM_PROMPT, chunk_input, EXTRACTION_SCHEMA, model
+        EXTRACTION_SYSTEM_PROMPT, chunk_input, EXTRACTION_SCHEMA, model, flex=flex
     )
     result["_usage"] = usage  # stored with the run by insert_extractions
     return result
@@ -1047,6 +1073,7 @@ def extract_activity_report_facts(
     max_consecutive_failures=MAX_CONSECUTIVE_FAILURES,
     workers=1,
     years=None,
+    flex=False,
 ):
     """Extract facts chunk by chunk, with ``workers`` API requests in flight.
 
@@ -1058,7 +1085,8 @@ def extract_activity_report_facts(
     rerun picks up only the chunks that are still pending.
 
     ``request_sleep`` is the minimum spacing between request starts across all
-    workers; an HTTP 429 pauses every worker.
+    workers; an HTTP 429 pauses every worker. ``flex`` halves the price in exchange
+    for slower answers; the extracted facts are stored exactly the same way.
     """
     if workers < 1:
         raise ValueError("workers must be at least 1")
@@ -1076,6 +1104,7 @@ def extract_activity_report_facts(
                 "force": force,
                 "workers": workers,
                 "years": years,
+                "flex": flex,
             },
         ) as run_id,
     ):
@@ -1099,14 +1128,21 @@ def extract_activity_report_facts(
         conn.commit()  # Never keep a transaction open during an API request.
         workers = max(1, min(workers, len(rows)))
         logger.info(
-            "Found %s pending chunks for extraction (%s worker(s))", len(rows), workers
+            "Found %s pending chunks for extraction (%s worker(s), %s processing)",
+            len(rows),
+            workers,
+            "flex" if flex else "standard",
         )
         OPENAI_GATE.interval = request_sleep
         completed = 0
         tokens = {"input": 0, "output": 0}
 
+        options = {"flex": True} if flex else {}
+
         def call(row):
-            return call_openai_extraction(build_extraction_user_input(row), model=model)
+            return call_openai_extraction(
+                build_extraction_user_input(row), model=model, **options
+            )
 
         def on_success(row, result):
             nonlocal completed
@@ -1312,6 +1348,12 @@ def parse_args():
         action="store_true",
         help="Reprocess chunks even when this model/version already has completed results.",
     )
+    extract.add_argument(
+        "--flex",
+        action="store_true",
+        help="Use OpenAI flex processing: half price, but slower and sometimes "
+        "unavailable (the run then waits and tries again).",
+    )
 
     embed = subparsers.add_parser("embed")
     embed.add_argument("--symbols", nargs="+")
@@ -1401,6 +1443,7 @@ def main():
             force=args.force,
             workers=args.workers,
             years=args.years,
+            flex=args.flex,
         )
     elif args.command == "embed":
         embed_activity_report_chunks(
