@@ -3,6 +3,7 @@
 import calendar
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
@@ -374,12 +375,14 @@ def test_repair_restores_reported_quarter_and_ytd_and_is_atomic(database, monkey
     monkeypatch.setattr(
         repair_financials,
         "read_report_context",
-        lambda *args: {
+        lambda *args, **kwargs: {
             "measurement_basis": "inflation_adjusted",
             "purchasing_power_date": date(2024, 9, 30),
             "evidence": {"source": "fixture"},
         },
     )
+    # The archive counts as available, so every repair reads the source again.
+    monkeypatch.setattr(repair_financials, "locate_archive", lambda path: Path(__file__))
     result = repair_financials.repair_financials_postgres(rebuild_gold=False)
     assert result["filings"] == 1
     assert result["gold_runs"] == []
@@ -393,7 +396,7 @@ def test_repair_restores_reported_quarter_and_ytd_and_is_atomic(database, monkey
     previous = conn.execute("SELECT * FROM ops.active_filing_versions").fetchall()
     conn.commit()
 
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise RuntimeError("simulated source failure")
 
     monkeypatch.setattr(repair_financials, "read_report_context", fail)
