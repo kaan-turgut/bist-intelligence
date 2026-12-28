@@ -9,4 +9,3 @@ ipython
 jupyter
 matplotlib
 nbformat
-plotly

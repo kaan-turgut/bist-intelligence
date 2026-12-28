@@ -429,11 +429,15 @@ def ingest_statements_postgres(companies, begin_year, begin_quarter, end_year, e
                     if not selected.empty:
                         from bist.financials.services.financial_report_context import (
                             read_report_context,
+                            reports_monetary_position,
                             store_context,
                         )
 
                         end = pd.to_datetime(selected['date'].str.split(' - ').str[-1], format='%d.%m.%Y').max().date()
-                        context = read_report_context(path, int(raw['quarter'].iloc[0]), end)
+                        context = read_report_context(
+                            path, int(raw['quarter'].iloc[0]), end,
+                            monetary_position=reports_monetary_position(selected),
+                        )
                         for table_name in selected['table'].unique():
                             if table_name in keys:
                                 store_context(conn, keys[table_name], run_id, context)

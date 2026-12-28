@@ -1,0 +1,22 @@
+[theme]
+base = "light"
+primaryColor = "#0A8063"
+backgroundColor = "#FFFFFF"  # tables use this; ui.CSS paints the page #F5F7FA
+secondaryBackgroundColor = "#F5F7FA"
+textColor = "#14213D"
+borderColor = "#DDE3EC"
+showWidgetBorder = true
+baseRadius = "8px"
+dataframeBorderColor = "#EEF1F6"
+dataframeHeaderBackgroundColor = "#F8FAFC"
+font = "-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, 'Helvetica Neue', Arial, sans-serif"
+baseFontSize = 14
+
+[theme.sidebar]
+backgroundColor = "#0F1A2E"
+secondaryBackgroundColor = "#1A2740"
+textColor = "#E8EDF5"
+borderColor = "#2C3B58"
+
+[browser]
+gatherUsageStats = false

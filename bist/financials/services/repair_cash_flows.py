@@ -8,6 +8,7 @@ import pandas as pd
 from bist.financials.services import postgres_financial_pipeline as financials
 from bist.financials.services.financial_report_context import (
     read_report_context,
+    reports_monetary_position,
     store_context,
 )
 
@@ -74,7 +75,9 @@ def repair_cash_flows_postgres(companies=None):
                 if context is None:
                     part = frames[version['filing_key']]
                     end = pd.to_datetime(part['date'].str.split(' - ').str[-1], format='%d.%m.%Y').max().date()
-                    context = read_report_context(part.iloc[0]['file_path'], version['fiscal_quarter'], end)
+                    context = read_report_context(
+                        part.iloc[0]['file_path'], version['fiscal_quarter'], end,
+                        monetary_position=reports_monetary_position(part))
                 store_context(conn, version['filing_key'], run_id, context)
                 if index % 100 == 0 or index == len(versions):
                     logger.info("Restored cash-flow filing %s/%s", index, len(versions))
